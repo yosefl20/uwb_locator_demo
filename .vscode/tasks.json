@@ -1,0 +1,148 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Export Pixel BLE",
+      "type": "shell",
+      "command": "/Applications/Godot.app/Contents/MacOS/Godot",
+      "args": [
+        "--headless",
+        "--path",
+        "${workspaceFolder}",
+        "--export-debug",
+        "Android Pixel BLE",
+        "${workspaceFolder}/locator-demo-pixel.apk"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "Install Pixel BLE",
+      "type": "shell",
+      "command": "/Users/yoseflin/Library/Android/sdk/platform-tools/adb",
+      "args": [
+        "-s",
+        "2B021FDH200CLW",
+        "install",
+        "-r",
+        "${workspaceFolder}/locator-demo-pixel.apk"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "Launch Pixel BLE",
+      "type": "shell",
+      "command": "/Users/yoseflin/Library/Android/sdk/platform-tools/adb",
+      "args": [
+        "-s",
+        "2B021FDH200CLW",
+        "shell",
+        "am",
+        "start",
+        "-S",
+        "-n",
+        "com.soulcoreai.locatordemo.ble/com.godot.game.GodotAppLauncher"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "Run Pixel BLE",
+      "dependsOrder": "sequence",
+      "dependsOn": [
+        "Export Pixel BLE",
+        "Install Pixel BLE",
+        "Launch Pixel BLE"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "Read Pixel BLE logs",
+      "type": "shell",
+      "command": "/Users/yoseflin/Library/Android/sdk/platform-tools/adb",
+      "args": [
+        "-s",
+        "2B021FDH200CLW",
+        "logcat",
+        "-d",
+        "-s",
+        "godot:V",
+        "Godot:V",
+        "GDExtension:V",
+        "AndroidRuntime:E",
+        "Rust:V"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "Verify PICO BLE export",
+      "type": "shell",
+      "command": "/Applications/Godot.app/Contents/MacOS/Godot",
+      "args": [
+        "--headless",
+        "--path",
+        "${workspaceFolder}",
+        "--export-debug",
+        "Android PICO",
+        "${workspaceFolder}/locator-demo-pico.apk"
+      ],
+      "isBackground": false,
+      "problemMatcher": []
+    },
+    {
+      "label": "Inspect PICO APK BLE files",
+      "type": "shell",
+      "command": "/usr/bin/unzip",
+      "args": ["-l", "${workspaceFolder}/locator-demo-pico.apk"],
+      "isBackground": false,
+      "problemMatcher": []
+    },
+    {
+      "label": "Install PICO BLE build",
+      "type": "shell",
+      "command": "/Users/yoseflin/Library/Android/sdk/platform-tools/adb",
+      "args": [
+        "-s",
+        "PA9210MGJ8170599G",
+        "install",
+        "-r",
+        "${workspaceFolder}/locator-demo-pico.apk"
+      ],
+      "isBackground": false,
+      "problemMatcher": []
+    },
+    {
+      "label": "Launch PICO BLE build",
+      "type": "shell",
+      "command": "/Users/yoseflin/Library/Android/sdk/platform-tools/adb",
+      "args": [
+        "-s",
+        "PA9210MGJ8170599G",
+        "shell",
+        "monkey",
+        "-p",
+        "com.soulcoreai.locatordemo",
+        "1"
+      ],
+      "isBackground": false,
+      "problemMatcher": []
+    },
+    {
+      "label": "Read PICO BLE startup logs",
+      "type": "shell",
+      "command": "/Users/yoseflin/Library/Android/sdk/platform-tools/adb",
+      "args": [
+        "-s",
+        "PA9210MGJ8170599G",
+        "logcat",
+        "-d",
+        "-s",
+        "godot:V",
+        "Godot:V",
+        "GDExtension:V",
+        "AndroidRuntime:E",
+        "Rust:V"
+      ],
+      "isBackground": false,
+      "problemMatcher": []
+    }
+  ]
+}
