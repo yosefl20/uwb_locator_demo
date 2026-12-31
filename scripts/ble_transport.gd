@@ -14,11 +14,7 @@ signal operation_failed(operation: String, error: String)
 signal ble_event(event: Dictionary)
 signal ble_error(message: String)
 
-@export var device_name_prefix: String = "SCMotion_"
-@export var services_uuid: Array[String] = [
-	"00000001-0000-1000-8000-00805f9b34fb",
-	"00000002-0000-1000-8000-00805f9b34fb"
-]
+@export var device_name_prefix: String = "RYUW_LOCATOR_"
 
 @export var manager_class: StringName = &"BluetoothManager"
 var manager = null
@@ -101,18 +97,13 @@ func _create_manager():
 	return instance
 
 func _on_device_discovered(info: Dictionary) -> void:
-	device_discovered.emit(info)
-	var device_name = info.get("name", "Unknown")
+	var device_name := str(info.get("name", ""))
+	if not device_name.begins_with(device_name_prefix):
+		return
 	var address = info.get("address")
-	var advertised_services: Array = []
-	for uuid in info.get("services", []):
-		advertised_services.append(str(uuid).to_lower())
-	var configured_services: Array[String] = []
-	for uuid in services_uuid:
-		configured_services.append(uuid.to_lower())
-	if (device_name and device_name.find(device_name_prefix) == 0) or (configured_services.size() >= 2 and configured_services[0] in advertised_services and configured_services[1] in advertised_services):
-		if not matching_addresses.has(address):
-			matching_addresses.append(address)
+	if not matching_addresses.has(address):
+		matching_addresses.append(address)
+	device_discovered.emit(info)
 
 func _on_scan_stopped() -> void:
 	scanning = false

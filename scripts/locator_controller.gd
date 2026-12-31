@@ -18,6 +18,9 @@ const ALIGNMENT_MIN_SAMPLES := 6
 const ALIGNMENT_SAMPLE_DISTANCE := 0.15
 const ALIGNMENT_MIN_SPREAD := 0.35
 const ALIGNMENT_MAX_ERROR := 0.25
+const REMEMBERED_DEVICES_PATH := "user://locator_devices.cfg"
+const REMEMBERED_DEVICES_SECTION := "ble"
+const REMEMBERED_DEVICES_KEY := "addresses"
 # 基站整体平移对齐时的线性插值平滑系数（0~1，越小越平滑）
 const STATION_TRANSLATION_SMOOTHING := 0.20
 # UWB 标签位置卡尔曼滤波参数；测量噪声越大越平滑，加速度噪声越大越跟手
@@ -53,6 +56,9 @@ var ble_transport: Node # BLE 管理器节点实例
 var ble_device: Object # 当前连接中的 BLE 设备对象
 var devices_by_address: Dictionary = {} # 已扫描到的设备字典（key: MAC/地址, value: 设备信息）
 var device_addresses: Array[String] = [] # 与列表项一一对应的设备地址数组
+var remembered_device_addresses: Array[String] = [] # 曾经成功连接过的设备地址，按最近使用顺序排列
+var auto_connect_started := false
+var pending_device_address := ""
 var station_positions: Array[Vector3] = DEFAULT_STATIONS.duplicate() # 当前生效或正在编辑的基站坐标
 var expected_positions: Array[Vector3] = [] # 点击应用后准备写入并回读校验的目标基站坐标
 var pending_action := "" # 当前正在进行的异步 BLE 操作（"initial_read" / "write" / "verify_read"）
@@ -82,6 +88,7 @@ var coordinate_replace := true
 
 # 场景初始化：绑定视口贴图、启用 OpenXR、连接 UI 信号并启动首次 BLE 扫描
 func _ready() -> void:
+	_load_remembered_devices()
 	# 将 SubViewport 渲染画面绑定到 3D UI 平面的材质上
 	var ui_material := ui_plane.mesh.material as StandardMaterial3D
 	ui_material.albedo_texture = ui_viewport.get_texture()
@@ -282,6 +289,7 @@ func _on_scan_pressed() -> void:
 	devices_by_address.clear()
 	device_addresses.clear()
 	device_list.clear()
+	auto_connect_started = false
 	connect_button.disabled = true
 	scanning = true
 	scan_button.text = "Scanning..."
@@ -292,6 +300,8 @@ func _on_scan_pressed() -> void:
 func _on_scan_stopped() -> void:
 	scanning = false
 	scan_button.text = "Rescan"
+	if auto_connect_started:
+		return
 	if devices_by_address.is_empty():
 		_set_scan_status("No supported tags found. Check power and try again.")
 	else:
@@ -310,7 +320,51 @@ func _on_device_discovered(info: Dictionary) -> void:
 		return
 	devices_by_address[address] = info
 	_refresh_device_list()
-	_set_scan_status("Found %d supported tag(s). Select one to connect." % devices_by_address.size())
+	_try_auto_connect(info)
+	if not auto_connect_started:
+		_set_scan_status("Found %d supported tag(s). Select one to connect." % devices_by_address.size())
+
+
+func _try_auto_connect(info: Dictionary) -> void:
+	if auto_connect_started or not pending_device_address.is_empty():
+		return
+	var address := str(info.get("address", ""))
+	if address.is_empty() or not remembered_device_addresses.has(address):
+		return
+	auto_connect_started = true
+	pending_device_address = address
+	_setup_and_connect(info, true)
+
+
+func _setup_and_connect(info: Dictionary, automatic: bool) -> void:
+	var address := str(info.get("address", ""))
+	if address.is_empty() or ble_transport == null:
+		return
+	pending_device_address = address
+	setup_device_name.text = "%s    %s\nPairing passkey: 123456 if requested" % [str(info.get("name", "Tag")), address]
+	ble_transport.connect_to_device(info)
+	_set_scan_status(("Reconnecting to %s..." if automatic else "Connecting to %s...") % str(info.get("name", "tag")))
+	connect_button.disabled = true
+
+
+func _load_remembered_devices() -> void:
+	var config := ConfigFile.new()
+	if config.load(REMEMBERED_DEVICES_PATH) != OK:
+		return
+	for address in config.get_value(REMEMBERED_DEVICES_SECTION, REMEMBERED_DEVICES_KEY, []):
+		var normalized_address := str(address)
+		if not normalized_address.is_empty() and not remembered_device_addresses.has(normalized_address):
+			remembered_device_addresses.append(normalized_address)
+
+
+func _remember_device(address: String) -> void:
+	if address.is_empty():
+		return
+	remembered_device_addresses.erase(address)
+	remembered_device_addresses.push_front(address)
+	var config := ConfigFile.new()
+	config.set_value(REMEMBERED_DEVICES_SECTION, REMEMBERED_DEVICES_KEY, remembered_device_addresses)
+	config.save(REMEMBERED_DEVICES_PATH)
 
 
 # 根据 devices_by_address 重新渲染设备列表并保留原有选中项
@@ -346,10 +400,7 @@ func _on_connect_pressed() -> void:
 		return
 	var address := str(device_list.get_item_metadata(selected_items[0]))
 	var info: Dictionary = devices_by_address.get(address, {})
-	setup_device_name.text = "%s    %s\nPairing passkey: 123456 if requested" % [str(info.get("name", "Tag")), address]
-	ble_transport.connect_to_device(info)
-	_set_scan_status("Connecting to %s..." % str(info.get("name", "tag")))
-	connect_button.disabled = true
+	_setup_and_connect(info, false)
 
 
 # 连接流程开始回调：保存设备句柄并监听特征读/写完成信号
@@ -361,6 +412,8 @@ func _on_connection_started(device: Object) -> void:
 
 # 设备连接成功回调：开始发现 GATT 服务
 func _on_device_connected() -> void:
+	_remember_device(pending_device_address)
+	pending_device_address = ""
 	_reset_position_filter()
 	_set_scan_status("Connected. Discovering tag services...")
 	ble_device.discover_services()
@@ -370,6 +423,8 @@ func _on_device_connected() -> void:
 func _on_connection_failed(error: String) -> void:
 	_set_scan_status("Connection failed: " + error)
 	ble_device = null
+	pending_device_address = ""
+	auto_connect_started = false
 	connect_button.disabled = device_list.get_selected_items().is_empty()
 
 
@@ -856,6 +911,8 @@ func _on_disconnect_pressed() -> void:
 # 设备断开连接回调：重置状态、回到扫描界面并自动重新扫描
 func _on_device_disconnected() -> void:
 	ble_device = null
+	pending_device_address = ""
+	auto_connect_started = false
 	pending_action = ""
 	_reset_position_filter()
 	alignment_tag_samples.clear()
